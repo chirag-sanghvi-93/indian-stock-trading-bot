@@ -1,0 +1,6 @@
+.mypy_cache
+.coverage
+htmlcov
+app/alembic/*
+app/alembic.ini
+poetry.lock

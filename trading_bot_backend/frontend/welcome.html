@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Welcome</title>
+<link href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css" rel="stylesheet">
+<style>
+    .container {
+        margin-top: 50px;
+    }
+    .logout-btn {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+    }
+</style>
+</head>
+<body>
+    <div class="container">
+        <h2>Welcome to Your Account</h2>
+        <h3>Account Details</h3>
+        <table class="table">
+            <thead class="thead-light">
+                <tr>
+                    <th>Account ID</th>
+                    <th>API Key</th>
+                </tr>
+            </thead>
+            <tbody id="accountDetails">
+            </tbody>
+        </table>
+
+        <h3>Stock Watchlist</h3>
+        <table class="table">
+            <thead class="thead-light">
+                <tr>
+                    <th>Symbol</th>
+                    <th>Quantity</th>
+                    <th>Price</th>
+                    <th>Bot Trade Status</th>
+                    <th>Short Selling Strategy</th>
+                    <th style="display:none;">Exchange Type</th> <!-- Hidden column -->
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="stockWatchlist">
+            </tbody>
+        </table>
+
+        <button class="btn btn-danger logout-btn" onclick="logout()">Logout</button>
+        <button id="saveChangesBtn" class="btn btn-primary mt-3" onclick="saveChanges()" disabled>Save Changes</button>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.5.1.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js"></script>
+    <script>
+        let changesMade = false;
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const accessToken = localStorage.getItem('access_token');
+            if (accessToken) {
+                // Fetch account details
+                fetchAccountDetails(accessToken);
+                // Fetch stock watchlist
+                fetchStockWatchlist(accessToken);
+            } else {
+                // Redirect to login page if access token is not found
+                window.location.href = 'index.html';
+            }
+        });
+
+        function fetchAccountDetails(accessToken) {
+            // API endpoint for fetching account details
+            const apiUrl = 'http://44.194.37.8:8080/api/v1/smartapi_integration/';
+
+            fetch(apiUrl, {
+                method: 'GET',
+                headers: {
+                    'accept': 'application/json',
+                    'Authorization': `Bearer ${accessToken}`
+                }
+            })
+            .then(response => response.json())
+            .then(data => {
+                displayAccountDetails(data);
+            })
+            .catch(error => {
+                console.error('Error fetching account details:', error);
+            });
+        }
+
+        function displayAccountDetails(data) {
+            const accountDetails = document.getElementById('accountDetails');
+            accountDetails.innerHTML = `
+                <tr>
+                    <td>${data[0].username}</td>
+                    <td>${data[0].api_key}</td>
+                </tr>
+            `;
+        }
+
+        function fetchStockWatchlist(accessToken) {
+            // API endpoint for fetching stock watchlist
+            const apiUrl = 'http://44.194.37.8:8080/api/v1/smartapi_stock_watchlist/';
+
+            fetch(apiUrl, {
+                method: 'GET',
+                headers: {
+                    'accept': 'application/json',
+                    'Authorization': `Bearer ${accessToken}`
+                }
+            })
+            .then(response => response.json())
+            .then(data => {
+                displayStockWatchlist(data);
+            })
+            .catch(error => {
+                console.error('Error fetching stock watchlist:', error);
+            });
+        }
+
+        function displayStockWatchlist(data) {
+            const stockWatchlist = document.getElementById('stockWatchlist');
+            stockWatchlist.innerHTML = '';
+            data.forEach(item => {
+                const isActive = item.is_active ? 'On' : 'Off';
+                const isShortSellingAllowed = item.short_selling ? 'On' : 'Off';
+                const isActiveClass = item.is_active ? 'btn-success' : 'btn-danger';
+                const isShortSellingAllowedClass = item.short_selling ? 'btn-success' : 'btn-danger';
+                stockWatchlist.innerHTML += `
+                    <tr>
+                        <td>
+                            <span class="symbol-label">${item.symbol}</span>
+                            <select class="symbol-dropdown form-control" data-id="${item.id}" style="display:none;">
+                                <option value="${item.symbol}">${item.symbol}</option>
+                            </select>
+                        </td>
+                        <td><span>${item.qty}</span><input type="number" value="${item.qty}" data-id="${item.id}" name="qty" style="display:none;"></td>
+                        <td><span>${item.price}</span><input type="number" value="${item.price}" data-id="${item.id}" name="price" style="display:none;"></td>
+                        <td><button class="btn ${isActiveClass}" onclick="toggleTradeStatus(this)" data-id="${item.id}" data-status="${item.is_active}">${isActive}</button></td>
+                        <td><button class="btn ${isShortSellingAllowedClass}" onclick="toggleTradeStatus(this)" data-id="${item.id}" data-status="${item.short_selling}">${isShortSellingAllowed}</button></td>
+                        <td style="display:none;"><span>${item.exchange_type}</span><input type="text" value="${item.exchange_type}" data-id="${item.id}" name="exchange_type" class="input-exchange-type" style="display:none;"></td>
+                        <td style="display:none;"><span>${item.id}</span><input type="text" value="${item.id}" data-id="${item.id}" name="id" style="display:none;"></td>
+                        <td><button class="btn btn-primary" onclick="editRow(this)">Edit</button></td>
+                    </tr>
+                `;
+            });
+            // Initialize Select2 dropdowns
+            $('.symbol-dropdown').select2({
+                width: '100%',
+                placeholder: 'Select a symbol',
+                ajax: {
+                    url: 'http://44.194.37.8:8080/api/v1/smartapi_trading/get_ticker_details',
+                    dataType: 'json',
+                    delay: 250,
+                    processResults: function (data) {
+                        return {
+                            results: data.ticker_details.map(item => ({
+                                id: item.symbol,
+                                text: item.symbol,
+                                'data-exch-seg': item.exch_seg
+                            }))
+                        };
+                    },
+                    cache: true
+                }
+            });
+            $('.symbol-dropdown').next().hide();
+        }
+
+        function editRow(button) {
+            const row = button.closest('tr');
+            const symbolSpan = row.querySelector('td:first-child span');
+            const symbolSelect = row.querySelector('td:first-child select');
+            $('.symbol-dropdown').next().show();
+            symbolSpan.style.display = 'none';
+            symbolSelect.style.display = 'inline';
+            
+            // Show input fields for price and quantity
+            const qtySpan = row.querySelector('td:nth-child(2) span');
+            const priceSpan = row.querySelector('td:nth-child(3) span');
+            const qtyInput = row.querySelector('td:nth-child(2) input');
+            const priceInput = row.querySelector('td:nth-child(3) input');
+            qtySpan.style.display = 'none';
+            priceSpan.style.display = 'none';
+            qtyInput.style.display = 'inline';
+            priceInput.style.display = 'inline';
+            
+            button.textContent = 'Save';
+            button.setAttribute('onclick', 'saveRow(this)');
+            button.classList.remove('btn-primary');
+            button.classList.add('btn-success');
+            // Fetch ticker details
+            const query = symbolSpan.textContent;
+            fetchTickerDetails(query, symbolSelect);
+        }
+
+        function saveRow(button) {
+            const row = button.closest('tr');
+            const inputs = row.querySelectorAll('input');
+            const rowData = {};
+            inputs.forEach(input => {
+                if (input.type === 'checkbox') {
+                    rowData[input.name] = input.checked;
+                } else {
+                    rowData[input.name] = input.value;
+                }
+                input.style.display = 'none';
+                input.previousElementSibling.textContent = input.value;
+                input.previousElementSibling.style.display = 'inline';
+            });
+            const symbolSelect = row.querySelector('select');
+            const selectedSymbol = symbolSelect.options[symbolSelect.selectedIndex].value;
+            const selectedOption = symbolSelect.options[symbolSelect.selectedIndex];
+            const exchSeg = selectedOption.getAttribute('data-exch-seg');
+            
+            const exchSegInput = row.querySelector('.input-exchange-type');
+            exchSegInput.value = exchSeg;
+            
+            const symbolSpan = row.querySelector('.symbol-label');
+            symbolSpan.textContent = selectedSymbol; // Update label with selected symbol
+            symbolSpan.style.display = 'inline';
+            rowData['symbol'] = selectedSymbol;
+            
+            // Collect price and quantity values
+            const qtyInput = row.querySelector('td:nth-child(2) input');
+            const priceInput = row.querySelector('td:nth-child(3) input');
+            rowData['qty'] = qtyInput.value;
+            rowData['price'] = priceInput.value;
+            
+            button.textContent = 'Edit';
+            button.setAttribute('onclick', 'editRow(this)');
+            button.classList.remove('btn-success');
+            button.classList.add('btn-primary');
+            const saveChangesBtn = document.getElementById('saveChangesBtn');
+            saveChangesBtn.disabled = false;
+            changesMade = true;
+            $('.symbol-dropdown').next().hide();
+            return rowData;
+        }
+
+        function toggleTradeStatus(button) {
+            const status = button.dataset.status === 'true';
+            button.dataset.status = !status;
+            button.textContent = status ? 'Off' : 'On';
+            button.classList.toggle('btn-success');
+            button.classList.toggle('btn-danger');
+            const saveChangesBtn = document.getElementById('saveChangesBtn');
+            saveChangesBtn.disabled = false;
+            changesMade = true;
+        }
+
+        function logout() {
+            localStorage.removeItem('access_token');
+            window.location.href = 'index.html';
+        }
+
+        function saveChanges() {
+            const accessToken = localStorage.getItem('access_token');
+            if (!accessToken) {
+                // Redirect to login page if access token is not found
+                window.location.href = 'index.html';
+                return;
+            }
+
+            if (!changesMade) {
+                // No changes to save
+                return;
+            }
+
+            const rows = document.querySelectorAll('#stockWatchlist tr');
+            
+            rows.forEach(row => {
+                const rowData = {};
+                const inputs = row.querySelectorAll('input[type="text"], input[type="number"]');
+                
+                inputs.forEach(input => {
+                    rowData[input.name] = input.value;
+                });
+
+                // Trade Status
+                const tradeStatusBtn = row.querySelector('button[data-id]');
+                rowData['is_active'] = tradeStatusBtn.dataset.status === 'true';
+
+                const ShortSellingStatusBtn = row.querySelector('td:nth-child(5) button');
+                rowData['short_selling'] = ShortSellingStatusBtn.dataset.status === 'true';
+
+                // Exchange Type
+                const exchangeTypeInput = row.querySelector('td:nth-child(6) input');
+                rowData['exchange_type'] = exchangeTypeInput.value;
+
+                const symbolSelect = row.querySelector('select');
+                const selectedSymbol = symbolSelect.options[symbolSelect.selectedIndex].value;
+                rowData['symbol'] = selectedSymbol;                
+
+                // Now you have data for the current row
+                // Send this data to the server
+                const apiUrl = 'http://44.194.37.8:8080/api/v1/smartapi_stock_watchlist/';
+
+                fetch(apiUrl, {
+                    method: 'PUT',
+                    headers: {
+                        'accept': 'application/json',
+                        'Authorization': `Bearer ${accessToken}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(rowData)
+                })
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('Failed to save changes for row');
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    // Changes saved successfully for current row
+                    console.log('Changes saved for row:', data);
+                })
+                .catch(error => {
+                    console.error('Error saving changes for row:', error);
+                });
+            });
+
+            // Reset changesMade flag and disable save button
+            changesMade = false;
+            document.getElementById('saveChangesBtn').disabled = true;
+        }
+
+        function fetchTickerDetails(query, selectElement) {
+            const apiUrl = `http://44.194.37.8:8080/api/v1/smartapi_trading/get_ticker_details?q=${query}`;
+            fetch(apiUrl)
+            .then(response => response.json())
+            .then(data => {
+                // Clear previous options
+                $(selectElement).empty();
+                // Add new options
+                data.ticker_details.forEach(item => {
+                    const option = new Option(item.symbol, item.symbol, false, false);
+                    $(option).attr('data-exch-seg', item.exch_seg); // Add exch_seg as data attribute
+                    $(selectElement).append(option);
+                });
+                // Trigger change event to update Select2 dropdown
+                $(selectElement).trigger('change');
+            })
+            .catch(error => {
+                console.error('Error fetching ticker details:', error);
+            });
+        }
+    </script>
+</body>
+</html>

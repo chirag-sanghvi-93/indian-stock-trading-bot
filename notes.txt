@@ -1,0 +1,3 @@
+Steps to consider while developing app:
+1. table to contains all available tickers
+2. Update ticker details in the table every day in the morning (9 AM IST)
